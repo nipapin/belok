@@ -137,8 +137,12 @@ export async function processAqsiJobs() {
       }
       const config = await getAqsiConfig();
       if (!aqsiConfigured(config)) return;
+      // An uncertain receipt stays quarantined for manual reconciliation; it is never
+      // selected for submission again. Other orders may proceed on this device.
+      // An uncertain card payment or any known in-flight operation still blocks it.
       const jobs = await query<AqsiJob>(`SELECT * FROM aqsi_jobs j WHERE state IN ('QUEUED','BLOCKED')
-        AND NOT EXISTS (SELECT 1 FROM aqsi_jobs a WHERE a."deviceId"=j."deviceId" AND a.state IN ('PROCESSING','UNKNOWN','SUBMITTING'))
+        AND NOT EXISTS (SELECT 1 FROM aqsi_jobs a WHERE a."deviceId"=j."deviceId"
+          AND (a.state IN ('PROCESSING','SUBMITTING') OR (a.state='UNKNOWN' AND a.kind='CARD')))
         ORDER BY CASE WHEN kind='RECEIPT' THEN 0 ELSE 1 END,"createdAt" LIMIT 10`);
       const sentDevices = new Set<number>();
       for (const job of jobs) {
